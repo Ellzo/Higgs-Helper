@@ -31,6 +31,19 @@ from src.rag.chunker import (
     PHYSICS_TERMS,
 )
 
+# Embedding components
+from src.rag.embedder import (
+    Embedder,
+    GeminiEmbedder,
+    MockEmbedder,
+)
+
+# Vector store components
+from src.rag.vector_store import (
+    FAISSVectorStore,
+    MetadataStore,
+)
+
 __all__ = [
     # Version
     "__version__",
@@ -49,4 +62,11 @@ __all__ = [
     # Chunking
     "PhysicsAwareChunker",
     "PHYSICS_TERMS",
+    # Embedding
+    "Embedder",
+    "GeminiEmbedder",
+    "MockEmbedder",
+    # Vector store
+    "FAISSVectorStore",
+    "MetadataStore",
 ]

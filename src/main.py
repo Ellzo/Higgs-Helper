@@ -117,6 +117,123 @@ def cmd_chunk(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_build_index(args: argparse.Namespace) -> int:
+    """
+    Execute the build-index command to create FAISS search index.
+    
+    Args:
+        args: Parsed command-line arguments
+        
+    Returns:
+        int: Exit code (0 for success, non-zero for error)
+    """
+    from src.rag.embedder import GeminiEmbedder, MockEmbedder
+    from src.rag.vector_store import FAISSVectorStore
+    import os
+    
+    corpus_path = Path(args.corpus_path)
+    output_path = Path(args.output_path)
+    
+    if not corpus_path.exists():
+        print(f"Error: Corpus path '{corpus_path}' does not exist", file=sys.stderr)
+        return 1
+    
+    # Determine if corpus is a directory or file
+    if corpus_path.is_dir():
+        # Look for chunks.jsonl in directory
+        jsonl_files = list(corpus_path.glob("*.jsonl"))
+        if not jsonl_files:
+            print(f"Error: No JSONL files found in '{corpus_path}'", file=sys.stderr)
+            return 1
+        corpus_file = jsonl_files[0]
+        print(f"Using corpus file: {corpus_file}")
+    else:
+        corpus_file = corpus_path
+    
+    # Initialize embedder
+    use_mock = args.use_mock or os.getenv("GEMINI_API_KEY") is None
+    
+    if use_mock:
+        print("Using MockEmbedder (deterministic hash-based embeddings)")
+        embedder = MockEmbedder(dimension=768)
+    else:
+        print("Using GeminiEmbedder (requires GEMINI_API_KEY)")
+        try:
+            embedder = GeminiEmbedder(
+                api_key=os.getenv("GEMINI_API_KEY"),
+                batch_size=args.batch_size,
+            )
+        except Exception as e:
+            print(f"Error initializing GeminiEmbedder: {e}", file=sys.stderr)
+            print("Tip: Set GEMINI_API_KEY environment variable or use --use-mock", file=sys.stderr)
+            return 1
+    
+    # Load chunks from JSONL
+    print(f"Loading chunks from '{corpus_file}'...")
+    chunks = []
+    with open(corpus_file, "r", encoding="utf-8") as f:
+        for line_num, line in enumerate(f, 1):
+            line = line.strip()
+            if not line:
+                continue
+            
+            try:
+                chunk = json.loads(line)
+                chunks.append(chunk)
+            except json.JSONDecodeError as e:
+                print(f"Warning: Skipping invalid JSON at line {line_num}: {e}", file=sys.stderr)
+    
+    if not chunks:
+        print("Error: No valid chunks found", file=sys.stderr)
+        return 1
+    
+    print(f"Loaded {len(chunks)} chunks")
+    
+    # Extract texts and prepare metadata
+    chunk_ids = [chunk["id"] for chunk in chunks]
+    chunk_texts = [chunk["text"] for chunk in chunks]
+    chunk_metadata = [chunk.get("metadata", {}) for chunk in chunks]
+    
+    # Generate embeddings
+    print(f"Generating embeddings for {len(chunk_texts)} chunks...")
+    print("This may take a while for large corpora...")
+    
+    try:
+        import numpy as np
+        embeddings = embedder.embed_batch(chunk_texts)
+        print(f"Generated embeddings: shape={embeddings.shape}")
+    except Exception as e:
+        print(f"Error generating embeddings: {e}", file=sys.stderr)
+        return 1
+    
+    # Create vector store
+    print(f"Building FAISS index (dimension={embedder.embedding_dim})...")
+    vector_store = FAISSVectorStore(
+        dimension=embedder.embedding_dim,
+        index_type=args.index_type
+    )
+    
+    # Add vectors to store
+    vector_store.add_vectors(
+        ids=chunk_ids,
+        vectors=embeddings,
+        metadata=chunk_metadata
+    )
+    
+    # Save index to disk
+    output_path.mkdir(parents=True, exist_ok=True)
+    print(f"Saving index to '{output_path}'...")
+    vector_store.save(str(output_path))
+    
+    print(f"\n✓ Successfully built search index!")
+    print(f"  Total vectors: {len(chunk_ids)}")
+    print(f"  Embedding dimension: {embedder.embedding_dim}")
+    print(f"  Index type: {args.index_type}")
+    print(f"  Output path: {output_path}")
+    
+    return 0
+
+
 def main() -> int:
     """
     Main CLI entry point for Higgs-Helper.
@@ -186,6 +303,25 @@ def main() -> int:
         required=True,
         help="Output directory for index files"
     )
+    index_parser.add_argument(
+        "--use-mock",
+        action="store_true",
+        help="Use mock embedder (deterministic, no API key needed)"
+    )
+    index_parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=100,
+        help="Batch size for embedding generation (default: 100)"
+    )
+    index_parser.add_argument(
+        "--index-type",
+        type=str,
+        choices=["Flat", "FlatIP"],
+        default="Flat",
+        help="FAISS index type (default: Flat = L2 distance)"
+    )
+    index_parser.set_defaults(func=cmd_build_index)
     
     # Query command
     query_parser = subparsers.add_parser(
@@ -262,6 +398,8 @@ def main() -> int:
     # Execute the command
     if args.command == "chunk":
         return cmd_chunk(args)
+    elif args.command == "build-index":
+        return cmd_build_index(args)
     else:
         # Placeholder for commands to be implemented in later phases
         print(f"Command '{args.command}' will be implemented in later phases")
