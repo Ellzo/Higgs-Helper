@@ -234,6 +234,145 @@ def cmd_build_index(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_query(args: argparse.Namespace) -> int:
+    """
+    Execute the query command to ask questions using the RAG system.
+    
+    Args:
+        args: Parsed command-line arguments
+        
+    Returns:
+        int: Exit code (0 for success, non-zero for error)
+    """
+    from src.rag.retriever import Retriever, PhysicsReranker
+    from src.rag.vector_store import FAISSVectorStore
+    from src.rag.embedder import MockEmbedder, GeminiEmbedder
+    from src.rag.llm_client import MockLLMClient, GeminiClient
+    from src.rag.rag_pipeline import RAGPipeline
+    import os
+    
+    index_path = Path(args.index_path)
+    
+    if not index_path.exists():
+        print(f"Error: Index path '{index_path}' does not exist", file=sys.stderr)
+        print("Build an index first with: higgs-helper build-index", file=sys.stderr)
+        return 1
+    
+    # Load vector store
+    print(f"Loading index from '{index_path}'...")
+    try:
+        vector_store = FAISSVectorStore(dimension=768)
+        vector_store.load(str(index_path))
+        print(f"Loaded {vector_store.index.ntotal} vectors")
+    except Exception as e:
+        print(f"Error loading index: {e}", file=sys.stderr)
+        return 1
+    
+    # Initialize embedder
+    use_mock_embedder = args.use_mock_embedder or os.getenv("GEMINI_API_KEY") is None
+    
+    if use_mock_embedder:
+        print("Using MockEmbedder")
+        embedder = MockEmbedder(dimension=768)
+    else:
+        print("Using GeminiEmbedder")
+        try:
+            embedder = GeminiEmbedder(api_key=os.getenv("GEMINI_API_KEY"))
+        except Exception as e:
+            print(f"Error initializing GeminiEmbedder: {e}", file=sys.stderr)
+            print("Falling back to MockEmbedder", file=sys.stderr)
+            embedder = MockEmbedder(dimension=768)
+    
+    # Initialize LLM client
+    use_mock_llm = args.use_mock_llm or os.getenv("GEMINI_API_KEY") is None
+    
+    if use_mock_llm:
+        print("Using MockLLMClient")
+        llm_client = MockLLMClient()
+    else:
+        print("Using GeminiClient")
+        try:
+            llm_client = GeminiClient(api_key=os.getenv("GEMINI_API_KEY"))
+        except Exception as e:
+            print(f"Error initializing GeminiClient: {e}", file=sys.stderr)
+            print("Falling back to MockLLMClient", file=sys.stderr)
+            llm_client = MockLLMClient()
+    
+    # Create retriever with re-ranker
+    retriever = Retriever(vector_store, embedder, k=args.k)
+    if args.rerank:
+        retriever.reranker = PhysicsReranker()
+    
+    # Create RAG pipeline
+    pipeline = RAGPipeline(retriever, llm_client)
+    
+    # Process query
+    print(f"\nQuery: {args.question}\n")
+    print("Generating response...\n")
+    
+    try:
+        response = pipeline.query(args.question, k=args.k, rerank=args.rerank)
+    except Exception as e:
+        print(f"Error processing query: {e}", file=sys.stderr)
+        return 1
+    
+    # Display results
+    if not response.safety_check:
+        print("⚠️  Safety Check Failed")
+        print(f"Reason: {response.safety_message}\n")
+    
+    print("=" * 80)
+    print("ANSWER")
+    print("=" * 80)
+    print(response.answer)
+    print()
+    
+    # Display sources
+    if response.sources:
+        print("=" * 80)
+        print("SOURCES")
+        print("=" * 80)
+        for i, source in enumerate(response.sources, 1):
+            print(f"{i}. {source}")
+        print()
+    
+    # Display chunk details if verbose
+    if args.verbose and response.chunks:
+        print("=" * 80)
+        print("RETRIEVED CHUNKS")
+        print("=" * 80)
+        for i, chunk in enumerate(response.chunks, 1):
+            chunk_id = chunk["id"]
+            score = chunk.get("score", 0)
+            rerank_score = chunk.get("rerank_score")
+            chunk_type = chunk.get("metadata", {}).get("chunk_type", "unknown")
+            
+            print(f"\nChunk {i} (ID: {chunk_id})")
+            print(f"  Type: {chunk_type}")
+            print(f"  Score: {score:.4f}", end="")
+            if rerank_score is not None:
+                print(f" → Rerank: {rerank_score:.4f}")
+            else:
+                print()
+            
+            # Show snippet
+            text = chunk.get("text", "")
+            snippet = text[:200] + "..." if len(text) > 200 else text
+            print(f"  Text: {snippet}")
+        print()
+    
+    # Display metadata
+    if args.verbose and response.metadata:
+        print("=" * 80)
+        print("METADATA")
+        print("=" * 80)
+        for key, value in response.metadata.items():
+            print(f"  {key}: {value}")
+        print()
+    
+    return 0
+
+
 def main() -> int:
     """
     Main CLI entry point for Higgs-Helper.
@@ -346,6 +485,35 @@ def main() -> int:
         default=5,
         help="Number of chunks to retrieve (default: 5)"
     )
+    query_parser.add_argument(
+        "--rerank",
+        action="store_true",
+        default=True,
+        help="Apply physics-aware re-ranking (default: True)"
+    )
+    query_parser.add_argument(
+        "--no-rerank",
+        action="store_false",
+        dest="rerank",
+        help="Disable re-ranking"
+    )
+    query_parser.add_argument(
+        "--use-mock-embedder",
+        action="store_true",
+        help="Use mock embedder (no API key needed)"
+    )
+    query_parser.add_argument(
+        "--use-mock-llm",
+        action="store_true",
+        help="Use mock LLM (no API key needed)"
+    )
+    query_parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Show detailed chunk and metadata information"
+    )
+    query_parser.set_defaults(func=cmd_query)
     
     # Calculate-mass command
     mass_parser = subparsers.add_parser(
@@ -400,6 +568,8 @@ def main() -> int:
         return cmd_chunk(args)
     elif args.command == "build-index":
         return cmd_build_index(args)
+    elif args.command == "query":
+        return cmd_query(args)
     else:
         # Placeholder for commands to be implemented in later phases
         print(f"Command '{args.command}' will be implemented in later phases")
