@@ -373,6 +373,144 @@ def cmd_query(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_calculate_mass(args: argparse.Namespace) -> int:
+    """
+    Execute the calculate-mass command to compute invariant mass from 4-vectors.
+    
+    Args:
+        args: Parsed command-line arguments
+        
+    Returns:
+        int: Exit code (0 for success, non-zero for error)
+    """
+    from src.physics.parser import FourVectorParser
+    from src.physics.calculations import invariant_mass
+    
+    # Get input code
+    if args.input.startswith("@"):
+        # Read from file
+        file_path = Path(args.input[1:])
+        if not file_path.exists():
+            print(f"Error: File '{file_path}' does not exist", file=sys.stderr)
+            return 1
+        code = file_path.read_text()
+    else:
+        # Use as code snippet
+        code = args.input
+    
+    # Parse 4-vectors
+    parser = FourVectorParser()
+    try:
+        vectors = parser.parse(code, language="cpp")
+    except Exception as e:
+        print(f"Error parsing code: {e}", file=sys.stderr)
+        return 1
+    
+    if not vectors:
+        print("Error: No 4-vectors found in input", file=sys.stderr)
+        return 1
+    
+    print(f"Found {len(vectors)} four-vector(s)")
+    print()
+    
+    # Display individual vectors
+    for i, vec in enumerate(vectors, 1):
+        print(f"Vector {i}:")
+        print(f"  Cartesian: (px={vec.px:.2f}, py={vec.py:.2f}, pz={vec.pz:.2f}, E={vec.E:.2f})")
+        print(f"  Cylindrical: (pt={vec.pt():.2f}, η={vec.eta():.4f}, φ={vec.phi():.4f}, m={vec.mass():.2f})")
+        print()
+    
+    # Calculate invariant mass
+    try:
+        mass = invariant_mass(vectors)
+        print(f"Invariant mass: {mass:.4f} GeV/c²")
+    except Exception as e:
+        print(f"Error calculating invariant mass: {e}", file=sys.stderr)
+        return 1
+    
+    return 0
+
+
+def cmd_explain_code(args: argparse.Namespace) -> int:
+    """
+    Execute the explain-code command to explain physics code.
+    
+    Args:
+        args: Parsed command-line arguments
+        
+    Returns:
+        int: Exit code (0 for success, non-zero for error)
+    """
+    from src.physics.code_explainer import explain_root_code
+    
+    # Get input code
+    if args.code.startswith("@"):
+        # Read from file
+        file_path = Path(args.code[1:])
+        if not file_path.exists():
+            print(f"Error: File '{file_path}' does not exist", file=sys.stderr)
+            return 1
+        code = file_path.read_text()
+    else:
+        # Use as code snippet
+        code = args.code
+    
+    # Generate explanation
+    try:
+        explanation = explain_root_code(code)
+        print("=" * 80)
+        print("CODE EXPLANATION")
+        print("=" * 80)
+        print()
+        print(explanation)
+        print()
+    except Exception as e:
+        print(f"Error explaining code: {e}", file=sys.stderr)
+        return 1
+    
+    return 0
+
+
+def cmd_translate_code(args: argparse.Namespace) -> int:
+    """
+    Execute the translate-code command to translate ROOT C++ to Python.
+    
+    Args:
+        args: Parsed command-line arguments
+        
+    Returns:
+        int: Exit code (0 for success, non-zero for error)
+    """
+    from src.physics.code_explainer import translate_to_python
+    
+    # Get input code
+    if args.code.startswith("@"):
+        # Read from file
+        file_path = Path(args.code[1:])
+        if not file_path.exists():
+            print(f"Error: File '{file_path}' does not exist", file=sys.stderr)
+            return 1
+        code = file_path.read_text()
+    else:
+        # Use as code snippet
+        code = args.code
+    
+    # Translate code
+    try:
+        python_code = translate_to_python(code)
+        print("=" * 80)
+        print("PYTHON TRANSLATION")
+        print("=" * 80)
+        print()
+        print(python_code)
+        print()
+    except Exception as e:
+        print(f"Error translating code: {e}", file=sys.stderr)
+        return 1
+    
+    return 0
+
+
 def main() -> int:
     """
     Main CLI entry point for Higgs-Helper.
@@ -570,10 +708,15 @@ def main() -> int:
         return cmd_build_index(args)
     elif args.command == "query":
         return cmd_query(args)
+    elif args.command == "calculate-mass":
+        return cmd_calculate_mass(args)
+    elif args.command == "explain-code":
+        return cmd_explain_code(args)
+    elif args.command == "translate-code":
+        return cmd_translate_code(args)
     else:
-        # Placeholder for commands to be implemented in later phases
-        print(f"Command '{args.command}' will be implemented in later phases")
-        return 0
+        print(f"Command '{args.command}' is not recognized")
+        return 1
 
 
 if __name__ == "__main__":
