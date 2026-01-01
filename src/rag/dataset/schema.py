@@ -6,7 +6,7 @@ Defines the data structures for documents and metadata in the Higgs-Helper syste
 
 from dataclasses import dataclass, field
 from typing import List, Optional, Dict, Any
-from datetime import datetime
+from datetime import datetime, UTC
 import uuid
 
 
@@ -30,7 +30,7 @@ class Metadata:
     section: Optional[str] = None
     tags: List[str] = field(default_factory=list)
     doc_type: str = "general"
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     author: Optional[str] = None
     source: Optional[str] = None
     language: str = "en"
@@ -56,7 +56,7 @@ class Metadata:
             section=data.get("section"),
             tags=data.get("tags", []),
             doc_type=data.get("doc_type", "general"),
-            created_at=data.get("created_at", datetime.utcnow().isoformat()),
+            created_at=data.get("created_at", datetime.now(UTC).isoformat()),
             author=data.get("author"),
             source=data.get("source"),
             language=data.get("language", "en")
