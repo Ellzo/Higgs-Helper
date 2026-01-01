@@ -23,11 +23,11 @@ Higgs-Helper is an intelligent assistant designed specifically for particle phys
 - **Python Translation**: Convert ROOT C++ to modern PyHEP (uproot/awkward/coffea)
 
 ### 🖥️ Interactive UI
-- **Chat Interface**: Conversational queries about physics topics
-- **Code Explainer Tool**: Paste ROOT code, get explanations and Python translations
-- **Physics Calculator**: Interactive invariant mass and kinematics calculator
-- **Document Viewer**: Inspect retrieved chunks and their relevance scores
-- **Configuration Panel**: Customize model settings and retrieval parameters
+- **Chat Interface**: Conversational queries about physics topics with source citations. Falls back to "Echo Mode" if no API key is provided.
+- **Code Explainer Tool**: Paste ROOT/Geant4 code to get explanations and suggestions.
+- **Physics Calculator**: Perform relativistic kinematic calculations (Invariant Mass, Boost Vectors).
+- **Document Viewer**: Browse and search the indexed knowledge base.
+- **Configuration Panel**: Adjust LLM temperature, retrieval count (k), and model selection.
 
 ### 🧪 PyHEP Integration
 - Compatible with the PyHEP stack: `uproot`, `awkward`, `vector`, `coffea`
